@@ -57,8 +57,9 @@ type SettingsMainTabMeta = {
 export const SETTINGS_MAIN_TABS: SettingsMainTabMeta[] = [
   { id: 'agents', label: 'Agents', keywords: 'agents subagents claude code', icon: Bot },
   { id: 'appearance', label: 'Appearance', keywords: 'appearance theme dark light language', icon: Palette },
-  { id: 'git', label: 'Git', keywords: 'git github commits', icon: GitBranch },
-  { id: 'api', label: 'API Tokens', keywords: 'api tokens auth keys', icon: KeyRound },
+  { id: 'git', label: 'Git', keywords: 'git github forgejo commits', icon: GitBranch },
+  // The forge names lead here too: this tab is where their tokens are stored.
+  { id: 'api', label: 'API Tokens', keywords: 'api tokens auth keys github forgejo codeberg', icon: KeyRound },
   { id: 'tasks', label: 'Tasks', keywords: 'tasks taskmaster', icon: ListChecks },
   { id: 'browser', label: 'Browser', keywords: 'browser playwright chromium automation', icon: MonitorPlay },
   { id: 'notifications', label: 'Notifications', keywords: 'notifications alerts push', icon: Bell },
@@ -88,6 +89,19 @@ export const MAX_FILE_UPLOAD_SIZE_BYTES = MAX_FILE_UPLOAD_SIZE_MB * 1024 * 1024;
 
 /** Human-readable form of the size limit, shown in the file tree header and in upload errors. */
 export const MAX_FILE_UPLOAD_SIZE_LABEL = `${MAX_FILE_UPLOAD_SIZE_MB}MB`;
+
+// ---------------------------
+
+//----------------- CHAT ATTACHMENT LIMITS ------------
+
+/** Most files the chat composer holds at once; the composer refuses the rest and names them in its rejection notice. */
+export const MAX_CHAT_ATTACHMENT_COUNT = 10;
+
+/** Largest single chat attachment, in megabytes. Source of truth for the byte limit below and for the size shown in the rejection notice. */
+export const MAX_CHAT_ATTACHMENT_SIZE_MB = 10;
+
+/** `MAX_CHAT_ATTACHMENT_SIZE_MB` in bytes, for comparing against `File.size` when a file is attached. */
+export const MAX_CHAT_ATTACHMENT_SIZE_BYTES = MAX_CHAT_ATTACHMENT_SIZE_MB * 1024 * 1024;
 
 // ---------------------------
 
@@ -140,6 +154,13 @@ export const MCP_SUPPORTED_TRANSPORTS: Record<McpProvider, McpTransport[]> = {
 
 /** Transports offered when configuring a global (provider-agnostic) MCP server. */
 export const MCP_GLOBAL_SUPPORTED_TRANSPORTS: McpTransport[] = ['stdio', 'http'];
+
+/**
+ * Tool name the backend gives an MCP server's request for input ("elicitation") when it
+ * forwards it as a permission request. The permission banner draws it with the elicitation
+ * panel, and the composer steps aside while one is open, as it does for a question.
+ */
+export const MCP_ELICITATION_TOOL_NAME = 'McpElicitation';
 
 /** Whether a provider honours an MCP server's working-directory setting; the form hides the field when it does not. */
 export const MCP_SUPPORTS_WORKING_DIRECTORY: Record<McpProvider, boolean> = {
@@ -233,3 +254,36 @@ export const FORGE_CREDENTIAL_TYPES: Record<GitForge, string> = {
   github: 'github_token',
   forgejo: 'forgejo_token',
 };
+
+// ---------------------------
+
+//----------------- KEYBOARD ESCAPE LAYERS ------------
+
+/**
+ * Matches an open layer that dismisses itself on Escape: a menu, a modal
+ * dialog, or any overlay marked with `data-escape-layer`. Page-wide Escape
+ * handlers (closing the code editor, stopping a running chat turn) check for it
+ * with `document.querySelector` and step aside while one is open, so dismissing
+ * the layer is all that Escape does.
+ */
+export const ESCAPE_LAYER_SELECTOR = '[data-escape-layer], [aria-modal="true"], [role="menu"]';
+
+// ---------------------------
+
+//----------------- PLUGIN LOCALIZATION ------------
+
+/** Links installed manifest IDs to the settings resource shared by recommendation cards and tab labels. */
+export const PLUGIN_TRANSLATION_KEYS = {
+  'project-stats': 'starterPlugin',
+  'web-terminal': 'terminalPlugin',
+  'workspace-scheduled-prompts': 'scheduledPromptPlugin',
+  'prism': 'prismCloudCLI',
+  'session-manager': 'sessionManagerPlugin',
+  'token-cost-calculator': 'tokenCostCalculatorPlugin',
+  'task-queue': 'taskQueuePlugin',
+  'claude-github-issue': 'githubIssuesBoardPlugin',
+  'claude-usage': 'claudeUsagePlugin',
+  'codex-usage': 'codexUsagePlugin',
+  'glm-usage': 'glmUsagePlugin',
+  'agent-monitor': 'agentMonitorPlugin',
+} as const;

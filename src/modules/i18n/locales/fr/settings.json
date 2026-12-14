@@ -139,6 +139,61 @@
       "actionRequired": "Action requise",
       "stop": "Exécution arrêtée",
       "error": "Exécution échouée"
+    },
+    "webhook": {
+      "title": "Webhook",
+      "description": "Envoie les événements d'exécution vers votre propre point de terminaison HTTP (par exemple n8n, Home Assistant ou un relais de chat), même lorsqu'aucun navigateur n'est ouvert.",
+      "urlLabel": "URL de destination",
+      "urlPlaceholder": "https://example.com/hooks/cloudcli",
+      "allowHttp": "Autoriser le HTTP non chiffré (uniquement pour cette machine ou votre réseau local)",
+      "enabled": "Activé",
+      "save": "Enregistrer",
+      "saving": "Enregistrement...",
+      "saved": "Enregistré",
+      "remove": "Supprimer",
+      "confirmRemove": "Supprimer ce webhook ? Son URL et son secret de signature seront effacés.",
+      "payloadNote": "Chaque événement contient uniquement son type, le fournisseur, l'ID de session et le résultat. Les prompts, messages et sorties ne sont jamais envoyés.",
+      "eventsNote": "Les webhooks suivent les choix « Exécution arrêtée » et « Exécution échouée » dans Types d'événements.",
+      "secret": {
+        "title": "Secret de signature",
+        "description": "Permet à votre récepteur de vérifier chaque requête (signature Standard Webhooks).",
+        "none": "Non défini",
+        "set": "Défini",
+        "generate": "Générer",
+        "rotate": "Renouveler",
+        "remove": "Supprimer le secret",
+        "showOnce": "Copiez ce secret maintenant. Il ne sera plus affiché.",
+        "copy": "Copier le secret",
+        "copied": "Copié",
+        "dismiss": "Je l'ai sauvegardé"
+      },
+      "test": {
+        "send": "Envoyer un événement de test",
+        "sending": "Envoi..."
+      },
+      "status": {
+        "never": "Aucune livraison pour l'instant.",
+        "ok": "Dernière livraison réussie ({{type}}, {{time}}) : HTTP {{status}}",
+        "failed": "Dernière livraison échouée ({{type}}, {{time}}, tentatives : {{attempts}}) : {{reason}}"
+      },
+      "reasons": {
+        "invalidUrl": "L'URL enregistrée n'est pas valide.",
+        "insecureUrl": "Le HTTP non chiffré n'est pas autorisé pour cette URL.",
+        "blockedAddress": "L'adresse de destination n'est pas autorisée.",
+        "timeout": "Aucune réponse dans les 5 secondes.",
+        "redirect": "Le récepteur a répondu par une redirection (HTTP {{status}}), qui n'est pas suivie.",
+        "httpStatus": "Le récepteur a répondu HTTP {{status}}.",
+        "network": "Impossible de se connecter au récepteur.",
+        "tls": "Le certificat TLS du récepteur a été refusé.",
+        "dropped": "Ignoré car trop de livraisons étaient déjà en cours."
+      },
+      "errors": {
+        "invalidUrl": "Saisissez une URL http:// ou https:// valide.",
+        "insecureUrl": "Les URL http:// nécessitent « Autoriser le HTTP non chiffré ».",
+        "blockedAddress": "Cette adresse ne peut pas être une destination de webhook (lien local, métadonnées cloud, multicast ou réservée).",
+        "notConfigured": "Enregistrez d'abord une URL de webhook.",
+        "requestFailed": "La requête a échoué. Veuillez réessayer."
+      }
     }
   },
   "appearanceSettings": {
@@ -305,6 +360,24 @@
       "empty": "Aucun token GitHub ajouté pour l'instant.",
       "added": "Ajouté :",
       "confirmDelete": "Êtes-vous sûr de vouloir supprimer ce token GitHub ?"
+    },
+    "forgejo": {
+      "title": "Tokens Forgejo",
+      "description": "Ajoutez des tokens d'accès Forgejo pour cloner des dépôts privés et ouvrir des pull requests via l'API externe.",
+      "descriptionAlt": "Ajoutez des tokens d'accès Forgejo (Codeberg ou votre propre instance) pour cloner des dépôts privés, exécuter fetch, pull et push dans Contrôle de source, installer des plugins privés et ouvrir des pull requests. Chaque token appartient à une instance et n'est envoyé qu'à celle-ci. Vous pouvez aussi passer un token directement dans les requêtes API avec forgejoToken.",
+      "addButton": "Ajouter un token",
+      "form": {
+        "namePlaceholder": "Nom du token (ex. : Codeberg)",
+        "instanceUrlPlaceholder": "URL de l'instance (ex. : https://codeberg.org)",
+        "tokenPlaceholder": "Token d'accès Forgejo",
+        "descriptionPlaceholder": "Description (optionnel)",
+        "addButton": "Ajouter le token",
+        "cancelButton": "Annuler",
+        "howToCreate": "Comment créer un token d'accès Forgejo →"
+      },
+      "empty": "Aucun token Forgejo ajouté pour l'instant.",
+      "added": "Ajouté :",
+      "confirmDelete": "Êtes-vous sûr de vouloir supprimer ce token Forgejo ?"
     },
     "apiDocsLink": "Documentation API",
     "documentation": {

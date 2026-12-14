@@ -21,7 +21,9 @@ import {
 } from 'lucide-react';
 
 import { usePlugins } from '@/modules/plugins/context/PluginsContext';
+import { PLUGIN_TRANSLATION_KEYS } from '@/shared/constants';
 import type { Plugin } from '@/shared/types';
+import { getLocalizedPluginText } from '@/shared/utils';
 import PluginIcon from '@/modules/plugins/PluginIcon';
 
 const STARTER_PLUGIN_URL = 'https://github.com/cloudcli-ai/cloudcli-plugin-starter';
@@ -38,8 +40,7 @@ const GLM_USAGE_PLUGIN_URL = 'https://github.com/realjustinwu/CloudCLI-GLM-Usage
 const AGENT_MONITOR_PLUGIN_URL = 'https://github.com/notetook/cloudcli-plugin-agent-monitor';
 
 type PluginRecommendation = {
-  id: string;
-  translationKey: string;
+  id: keyof typeof PLUGIN_TRANSLATION_KEYS;
   repoUrl: string;
   installedNames: string[];
   icon: LucideIcon;
@@ -49,7 +50,6 @@ type PluginRecommendation = {
 const OFFICIAL_PLUGIN_RECOMMENDATIONS: PluginRecommendation[] = [
   {
     id: 'project-stats',
-    translationKey: 'starterPlugin',
     repoUrl: STARTER_PLUGIN_URL,
     installedNames: ['project-stats'],
     icon: BarChart3,
@@ -57,7 +57,6 @@ const OFFICIAL_PLUGIN_RECOMMENDATIONS: PluginRecommendation[] = [
   },
   {
     id: 'web-terminal',
-    translationKey: 'terminalPlugin',
     repoUrl: TERMINAL_PLUGIN_URL,
     installedNames: ['web-terminal'],
     icon: Terminal,
@@ -68,7 +67,6 @@ const OFFICIAL_PLUGIN_RECOMMENDATIONS: PluginRecommendation[] = [
 const UNOFFICIAL_PLUGIN_RECOMMENDATIONS: PluginRecommendation[] = [
   {
     id: 'workspace-scheduled-prompts',
-    translationKey: 'scheduledPromptPlugin',
     repoUrl: SCHEDULED_PROMPT_PLUGIN_URL,
     installedNames: ['workspace-scheduled-prompts'],
     icon: Clock,
@@ -76,7 +74,6 @@ const UNOFFICIAL_PLUGIN_RECOMMENDATIONS: PluginRecommendation[] = [
   },
   {
     id: 'prism',
-    translationKey: 'prismCloudCLI',
     repoUrl: PRISM_CLOUDCLI_PLUGIN_URL,
     installedNames: ['prism'],
     icon: Activity,
@@ -84,7 +81,6 @@ const UNOFFICIAL_PLUGIN_RECOMMENDATIONS: PluginRecommendation[] = [
   },
   {
     id: 'session-manager',
-    translationKey: 'sessionManagerPlugin',
     repoUrl: SESSION_MANAGER_PLUGIN_URL,
     installedNames: ['session-manager'],
     icon: Activity,
@@ -92,7 +88,6 @@ const UNOFFICIAL_PLUGIN_RECOMMENDATIONS: PluginRecommendation[] = [
   },
   {
     id: 'token-cost-calculator',
-    translationKey: 'tokenCostCalculatorPlugin',
     repoUrl: TOKEN_COST_CALCULATOR_PLUGIN_URL,
     installedNames: ['token-cost-calculator'],
     icon: Calculator,
@@ -100,7 +95,6 @@ const UNOFFICIAL_PLUGIN_RECOMMENDATIONS: PluginRecommendation[] = [
   },
   {
     id: 'task-queue',
-    translationKey: 'taskQueuePlugin',
     repoUrl: TASK_QUEUE_PLUGIN_URL,
     installedNames: ['task-queue'],
     icon: ListTodo,
@@ -108,7 +102,6 @@ const UNOFFICIAL_PLUGIN_RECOMMENDATIONS: PluginRecommendation[] = [
   },
   {
     id: 'claude-github-issue',
-    translationKey: 'githubIssuesBoardPlugin',
     repoUrl: GITHUB_ISSUES_BOARD_PLUGIN_URL,
     installedNames: ['claude-github-issue'],
     icon: Github,
@@ -116,7 +109,6 @@ const UNOFFICIAL_PLUGIN_RECOMMENDATIONS: PluginRecommendation[] = [
   },
   {
     id: 'claude-usage',
-    translationKey: 'claudeUsagePlugin',
     repoUrl: CLAUDE_USAGE_PLUGIN_URL,
     installedNames: ['claude-usage'],
     icon: BarChart3,
@@ -124,7 +116,6 @@ const UNOFFICIAL_PLUGIN_RECOMMENDATIONS: PluginRecommendation[] = [
   },
   {
     id: 'codex-usage',
-    translationKey: 'codexUsagePlugin',
     repoUrl: CODEX_USAGE_PLUGIN_URL,
     installedNames: ['codex-usage'],
     icon: BarChart3,
@@ -132,7 +123,6 @@ const UNOFFICIAL_PLUGIN_RECOMMENDATIONS: PluginRecommendation[] = [
   },
   {
     id: 'glm-usage',
-    translationKey: 'glmUsagePlugin',
     repoUrl: GLM_USAGE_PLUGIN_URL,
     installedNames: ['glm-usage'],
     icon: BarChart3,
@@ -140,7 +130,6 @@ const UNOFFICIAL_PLUGIN_RECOMMENDATIONS: PluginRecommendation[] = [
   },
   {
     id: 'agent-monitor',
-    translationKey: 'agentMonitorPlugin',
     repoUrl: AGENT_MONITOR_PLUGIN_URL,
     installedNames: ['agent-monitor'],
     icon: Activity,
@@ -148,8 +137,15 @@ const UNOFFICIAL_PLUGIN_RECOMMENDATIONS: PluginRecommendation[] = [
   },
 ];
 
+/**
+ * The short label of a plugin's repository link: `owner/repo` for github.com,
+ * where the recommended plugins live, and `host/owner/repo` for any other
+ * host, such as a Forgejo instance, so the link still says where it leads.
+ */
 function repoSlug(repoUrl: string) {
-  return repoUrl.replace(/^https?:\/\/(www\.)?github\.com\//, '');
+  return repoUrl
+    .replace(/^https?:\/\/(www\.)?github\.com\//, '')
+    .replace(/^https?:\/\//, '');
 }
 
 function normalizeRepoUrl(repoUrl: string | null) {
@@ -228,7 +224,8 @@ function PluginCard({
   onCancelUninstall,
   updateError,
 }: PluginCardProps) {
-  const { t } = useTranslation('settings');
+  const { t, i18n } = useTranslation('settings');
+  const { name, description } = getLocalizedPluginText(plugin, i18n);
   const accentColor = plugin.enabled
     ? 'bg-emerald-500'
     : 'bg-muted-foreground/20';
@@ -258,19 +255,19 @@ function PluginCard({
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-sm font-semibold leading-none text-foreground">
-                  {plugin.displayName}
+                  {name}
                 </span>
                 <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
                   v{plugin.version}
                 </span>
                 <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
-                  {plugin.slot}
+                  {t('pluginSettings.tab')}
                 </span>
                 <ServerDot running={!!plugin.serverRunning} t={t} />
               </div>
-              {plugin.description && (
+              {description && (
                 <p className="mt-1 text-sm leading-snug text-muted-foreground">
-                  {plugin.description}
+                  {description}
                 </p>
               )}
               <div className="mt-1 flex items-center gap-3">
@@ -288,7 +285,7 @@ function PluginCard({
                   >
                     <GitBranch className="h-3 w-3" />
                     <span className="max-w-[200px] truncate">
-                      {plugin.repoUrl.replace(/^https?:\/\/(www\.)?github\.com\//, '')}
+                      {repoSlug(plugin.repoUrl)}
                     </span>
                   </a>
                 )}
@@ -324,7 +321,7 @@ function PluginCard({
               <Trash2 className="h-3.5 w-3.5" />
             </button>
 
-            <ToggleSwitch checked={plugin.enabled} onChange={onToggle} ariaLabel={`${plugin.enabled ? t('pluginSettings.disable') : t('pluginSettings.enable')} ${plugin.displayName}`} />
+            <ToggleSwitch checked={plugin.enabled} onChange={onToggle} ariaLabel={`${plugin.enabled ? t('pluginSettings.disable') : t('pluginSettings.enable')} ${name}`} />
           </div>
         </div>
 
@@ -332,7 +329,7 @@ function PluginCard({
         {confirmingUninstall && (
           <div className="mt-3 flex items-center justify-between gap-3 rounded border border-red-200 bg-red-50 px-3 py-2 dark:border-red-800/50 dark:bg-red-950/30">
             <span className="text-sm text-red-600 dark:text-red-400">
-              {t('pluginSettings.confirmUninstallMessage', { name: plugin.displayName })}
+              {t('pluginSettings.confirmUninstallMessage', { name })}
             </span>
             <div className="flex gap-1.5">
               <button
@@ -404,6 +401,7 @@ function PluginRecommendationCard({
 }) {
   const { t } = useTranslation('settings');
   const Icon = recommendation.icon;
+  const translationKey = PLUGIN_TRANSLATION_KEYS[recommendation.id];
   const isOfficial = recommendation.source === 'official';
   const accentClass = isOfficial ? 'bg-blue-500/30' : 'bg-amber-500/40';
   const hoverClass = isOfficial ? 'hover:border-blue-400 dark:hover:border-blue-500' : 'hover:border-amber-400 dark:hover:border-amber-500';
@@ -421,14 +419,14 @@ function PluginRecommendationCard({
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-sm font-semibold leading-none text-foreground">
-                  {t(`pluginSettings.${recommendation.translationKey}.name`)}
+                  {t(`pluginSettings.${translationKey}.name`)}
                 </span>
                 <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
                   {t('pluginSettings.tab')}
                 </span>
               </div>
               <p className="mt-1 text-sm leading-snug text-muted-foreground">
-                {t(`pluginSettings.${recommendation.translationKey}.description`)}
+                {t(`pluginSettings.${translationKey}.description`)}
               </p>
               <a
                 href={recommendation.repoUrl}
@@ -451,7 +449,7 @@ function PluginRecommendationCard({
             ) : (
               <Download className="h-3.5 w-3.5" />
             )}
-            {installing ? t('pluginSettings.installing') : t(`pluginSettings.${recommendation.translationKey}.install`)}
+            {installing ? t('pluginSettings.installing') : t(`pluginSettings.${translationKey}.install`)}
           </button>
         </div>
       </div>

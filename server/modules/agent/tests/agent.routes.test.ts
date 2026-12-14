@@ -55,6 +55,7 @@ function createDependencies(
         return { repository, forge, instanceUrl: forge === 'forgejo' ? `${repository.webOrigin}${repository.basePath}` : null };
       },
       createForgejoPullRequest: async () => { throw new Error('Forgejo API should not be called'); },
+      getForgejoDefaultBranch: async () => { throw new Error('Forgejo API should not be called'); },
     },
     projects: { createProjectPath: () => ({ outcome: 'created' }) },
     models: {} as AgentDependencies['models'],
@@ -355,6 +356,49 @@ async function runWithoutModel(
 
   return { models, catalogReads };
 }
+
+async function startClaudeRunWith(extraBody: Record<string, unknown>): Promise<{ unattended?: boolean; permissionMode?: string; enforcePermissionMode?: boolean }> {
+  const runOptions: { unattended?: boolean; permissionMode?: string; enforcePermissionMode?: boolean }[] = [];
+  await withAgentServer(createDependencies({
+    fileSystem: { access: async () => undefined } as unknown as AgentDependencies['fileSystem'],
+    models: {
+      getProviderModels: async () => ({ OPTIONS: [{ value: 'sonnet' }], DEFAULT: 'sonnet' }),
+    } as unknown as AgentDependencies['models'],
+    queryClaude: (async (_prompt: string, options: { unattended?: boolean }) => {
+      runOptions.push(options);
+    }) as unknown as AgentDependencies['queryClaude'],
+  }), async (baseUrl) => {
+    const response = await fetch(`${baseUrl}/api/agent`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ projectPath: '/home/test/project', message: 'Run', provider: 'claude', stream: false, ...extraBody }),
+    });
+    assert.equal(response.status, 200);
+  });
+
+  assert.equal(runOptions.length, 1);
+  return runOptions[0];
+}
+
+test('Agent route marks a Claude run unattended by default, as no person can answer an MCP server there', async () => {
+  assert.equal((await startClaudeRunWith({})).unattended, true);
+});
+
+test('Agent route runs Claude attended when the caller says a person is watching', async () => {
+  const attended = await startClaudeRunWith({ unattended: false });
+  assert.equal(attended.unattended, false);
+  // The runtime test pins that onElicitation survives this mode.
+  assert.equal(attended.permissionMode, 'bypassPermissions');
+  // curl -d sends every field as a string, as it does for stream and cleanup.
+  assert.equal((await startClaudeRunWith({ unattended: 'false' })).unattended, false);
+});
+
+test('Agent route keeps a Claude run unattended for any value other than false', async () => {
+  // Waiting on a form nobody sees holds the run, so a malformed value keeps the declining default.
+  for (const value of [true, 'true', 'no', 0, null]) {
+    assert.equal((await startClaudeRunWith({ unattended: value })).unattended, true, `unattended: ${JSON.stringify(value)}`);
+  }
+});
 
 test('Agent route starts Claude and Cursor on the first custom model while only custom models are listed', async () => {
   // What the Providers service returns with "Use only my models" on.
@@ -706,6 +750,166 @@ for (const { remoteUrl, forge, expectedError } of [
   });
 }
 
+/**
+ * Runs the branch/PR path of the route against a checkout whose origin is
+ * `remoteUrl`, with both forges' pull request calls recorded: `pullRequestBases`
+ * gets the base each one was opened against, `defaultBranchLookups` every
+ * repository the forge was asked about.
+ */
+async function openPullRequestFor(
+  remoteUrl: string,
+  options: {
+    requestBody?: Record<string, unknown>;
+    /** What each forge reports as the default branch; an Error makes the lookup fail. */
+    defaultBranch?: string | Error;
+  } = {},
+): Promise<{
+  status: number;
+  pullRequest?: { number?: number; url?: string; error?: string };
+  pullRequestBases: string[];
+  defaultBranchLookups: string[];
+  agentRan: boolean;
+}> {
+  const pullRequestBases: string[] = [];
+  const defaultBranchLookups: string[] = [];
+  let agentRan = false;
+  const reportDefaultBranch = (): string => {
+    if (options.defaultBranch instanceof Error) throw options.defaultBranch;
+    return options.defaultBranch ?? 'main';
+  };
+
+  let status = 0;
+  let pullRequest: { number?: number; url?: string; error?: string } | undefined;
+  await withAgentServer(createDependencies({
+    fileSystem: { access: async () => undefined } as unknown as AgentDependencies['fileSystem'],
+    spawnProcess: createGitRemoteSpawn(remoteUrl, []),
+    models: {
+      getProviderModels: async () => ({ OPTIONS: [], DEFAULT: 'default-model' }),
+    } as unknown as AgentDependencies['models'],
+    queryClaude: (async () => { agentRan = true; }) as AgentDependencies['queryClaude'],
+    githubTokens: { getActiveGithubToken: () => 'github-secret' },
+    forgejoTokens: { getActiveForgejoToken: () => 'forgejo-secret' },
+    forges: {
+      ...createDependencies().forges,
+      getForgejoDefaultBranch: async (target) => {
+        defaultBranchLookups.push(`forgejo:${target.instanceUrl}/${target.repository.owner}/${target.repository.repo}:${target.token}`);
+        return reportDefaultBranch();
+      },
+      createForgejoPullRequest: async (input) => {
+        pullRequestBases.push(input.base);
+        return { number: 7, url: 'https://git.example.com/team/repo/pulls/7' };
+      },
+    },
+    GithubClient: class {
+      constructor(private readonly options: { auth: string }) {}
+
+      repos = {
+        get: async ({ owner, repo }: { owner: string; repo: string }) => {
+          defaultBranchLookups.push(`github:${owner}/${repo}:${this.options.auth}`);
+          return { data: { default_branch: reportDefaultBranch() } };
+        },
+      };
+
+      pulls = {
+        create: async ({ base }: { base: string }) => {
+          pullRequestBases.push(base);
+          return { data: { number: 42, html_url: 'https://github.com/owner/repo/pull/42' } };
+        },
+      };
+    } as unknown as AgentDependencies['GithubClient'],
+  }), async (baseUrl) => {
+    const response = await fetch(`${baseUrl}/api/agent`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        projectPath: '/home/test/project',
+        message: 'Add the feature',
+        branchName: 'feature/thing',
+        createPR: true,
+        stream: false,
+        ...options.requestBody,
+      }),
+    });
+    status = response.status;
+    pullRequest = (await response.json() as { pullRequest?: typeof pullRequest }).pullRequest;
+  });
+
+  return { status, pullRequest, pullRequestBases, defaultBranchLookups, agentRan };
+}
+
+for (const { forge, remoteUrl, expectedLookup, expectedPullRequest } of [
+  {
+    forge: 'GitHub',
+    remoteUrl: 'https://github.com/owner/repo.git',
+    expectedLookup: 'github:owner/repo:github-secret',
+    expectedPullRequest: { number: 42, url: 'https://github.com/owner/repo/pull/42' },
+  },
+  {
+    forge: 'Forgejo',
+    remoteUrl: 'https://git.example.com/team/repo.git',
+    expectedLookup: 'forgejo:https://git.example.com/team/repo:forgejo-secret',
+    expectedPullRequest: { number: 7, url: 'https://git.example.com/team/repo/pulls/7' },
+  },
+]) {
+  test(`Agent route opens a ${forge} pull request against the repository's default branch`, async () => {
+    const result = await openPullRequestFor(remoteUrl, { defaultBranch: 'master' });
+
+    assert.equal(result.status, 200);
+    assert.deepEqual(result.pullRequest, expectedPullRequest);
+    assert.deepEqual(result.defaultBranchLookups, [expectedLookup]);
+    assert.deepEqual(result.pullRequestBases, ['master']);
+  });
+
+  test(`Agent route opens a ${forge} pull request against baseBranch without asking for the default`, async () => {
+    const result = await openPullRequestFor(remoteUrl, {
+      defaultBranch: 'master',
+      requestBody: { baseBranch: ' release/2.x ' },
+    });
+
+    assert.equal(result.status, 200);
+    assert.deepEqual(result.pullRequest, expectedPullRequest);
+    assert.deepEqual(result.defaultBranchLookups, []);
+    assert.deepEqual(result.pullRequestBases, ['release/2.x']);
+  });
+
+  test(`Agent route falls back to main when ${forge} cannot be asked for the default branch`, async () => {
+    const result = await openPullRequestFor(remoteUrl, { defaultBranch: new Error('lookup refused') });
+
+    assert.equal(result.status, 200);
+    assert.deepEqual(result.pullRequest, expectedPullRequest);
+    assert.deepEqual(result.pullRequestBases, ['main']);
+  });
+}
+
+test('Agent route refuses an invalid baseBranch before the agent runs', async () => {
+  for (const baseBranch of ['bad branch', 'ends.lock', '..', 42, '   ']) {
+    const result = await openPullRequestFor('https://git.example.com/team/repo.git', { requestBody: { baseBranch } });
+
+    assert.equal(result.status, 400, String(baseBranch));
+    assert.equal(result.agentRan, false, String(baseBranch));
+    assert.deepEqual(result.pullRequestBases, [], String(baseBranch));
+  }
+});
+
+test('Agent route treats an empty or null baseBranch as not given', async () => {
+  for (const baseBranch of ['', null]) {
+    const result = await openPullRequestFor('https://git.example.com/team/repo.git', {
+      defaultBranch: 'develop',
+      requestBody: { baseBranch },
+    });
+
+    assert.equal(result.status, 200, String(baseBranch));
+    assert.deepEqual(result.pullRequestBases, ['develop'], String(baseBranch));
+  }
+});
+
+test('Agent capabilities list the forges a run can clone from and open pull requests on', async () => {
+  await withAgentServer(createDependencies(), async (baseUrl) => {
+    const body = await (await fetch(`${baseUrl}/api/agent/capabilities`)).json() as { forges: string[] };
+    assert.deepEqual(body.forges, ['github', 'forgejo']);
+  });
+});
+
 test('Agent route refuses a link to a repository page before cloning', async () => {
   await withAgentServer(createDependencies(), async (baseUrl) => {
     const response = await fetch(`${baseUrl}/api/agent`, {
@@ -723,4 +927,85 @@ test('Agent route refuses a link to a repository page before cloning', async () 
     assert.match(body.error, /link to a page of the repository/);
     assert.match(body.error, /Use https:\/\/git\.example\.com\/team\/repo$/);
   });
+});
+
+test('Agent route keeps bypassing permissions when the request names no permissionMode', async () => {
+  assert.equal((await startClaudeRunWith({})).permissionMode, 'bypassPermissions');
+});
+
+test('Agent route passes an allowed permissionMode to the Claude runtime', async () => {
+  for (const mode of ['default', 'acceptEdits', 'plan']) {
+    assert.equal((await startClaudeRunWith({ permissionMode: mode })).permissionMode, mode);
+  }
+});
+
+test('Agent route maps permissionMode per provider and rejects modes a provider cannot honour', async () => {
+  const codexModes: (string | undefined)[] = [];
+  const dependencies = createDependencies({
+    fileSystem: { access: async () => undefined } as unknown as AgentDependencies['fileSystem'],
+    models: { getProviderModels: async () => ({ OPTIONS: [], DEFAULT: 'm' }) } as unknown as AgentDependencies['models'],
+    queryCodex: (async (_prompt: string, options: { permissionMode?: string }) => {
+      codexModes.push(options.permissionMode);
+    }) as unknown as AgentDependencies['queryCodex'],
+  });
+  await withAgentServer(dependencies, async (baseUrl) => {
+    const post = (body: Record<string, unknown>) => fetch(`${baseUrl}/api/agent`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ projectPath: '/home/test/project', message: 'Run', stream: false, ...body }),
+    });
+    assert.equal((await post({ provider: 'codex', permissionMode: 'acceptEdits' })).status, 200);
+    // Codex `default` is refused: the Codex runtime cannot surface approval requests, so none could be answered.
+    for (const [provider, permissionMode] of [['codex', 'default'], ['codex', 'plan'], ['cursor', 'default'], ['claude', 'yolo'], ['claude', 42]]) {
+      const response = await post({ provider, permissionMode });
+      assert.equal(response.status, 400, `${provider}/${String(permissionMode)}`);
+      assert.match(((await response.json()) as { error: string }).error, /permissionMode must be one of/);
+    }
+  });
+  assert.deepEqual(codexModes, ['acceptEdits']);
+});
+
+test('Agent capabilities list the permission modes per provider behind the same API key check', async () => {
+  await withAgentServer(createDependencies(), async (baseUrl) => {
+    const body = await (await fetch(`${baseUrl}/api/agent/capabilities`)).json() as { permissionModes: Record<string, string[]> };
+    assert.deepEqual(body.permissionModes.cursor, ['bypassPermissions']);
+    assert.deepEqual(body.permissionModes.codex, ['bypassPermissions', 'acceptEdits']);
+    assert.ok(body.permissionModes.claude.includes('acceptEdits'));
+  });
+  await withAgentServer(createDependencies({ platformMode: false }), async (baseUrl) => {
+    assert.equal((await fetch(`${baseUrl}/api/agent/capabilities`)).status, 401);
+  });
+});
+
+test('Agent session status reports whether a run is in progress without starting one', async () => {
+  const row = { session_id: 'app-1', provider_session_id: 'prov-1', provider: 'codex', project_path: '/p' };
+  let processing = true;
+  const dependencies = createDependencies({
+    sessions: {
+      getSessionById: (id: string) => (id === 'app-1' ? row : null),
+      getSessionByProviderSessionId: (id: string) => (id === 'prov-1' ? row : null),
+      createAppSession: () => { throw new Error('must not create'); },
+    } as unknown as AgentDependencies['sessions'],
+    runs: {
+      ...createDependencies().runs,
+      startRun: (() => { throw new Error('must not start'); }) as unknown as AgentDependencies['runs']['startRun'],
+      isProcessing: () => processing,
+    },
+  });
+  await withAgentServer(dependencies, async (baseUrl) => {
+    const byProvider = await (await fetch(`${baseUrl}/api/agent/sessions/prov-1`)).json() as Record<string, unknown>;
+    assert.deepEqual(byProvider, { sessionId: 'app-1', providerSessionId: 'prov-1', provider: 'codex', processing: true });
+    processing = false;
+    assert.equal(((await (await fetch(`${baseUrl}/api/agent/sessions/app-1`)).json()) as { processing: boolean }).processing, false);
+    assert.equal((await fetch(`${baseUrl}/api/agent/sessions/nope`)).status, 404);
+  });
+});
+
+test('Agent route enforces an explicitly requested Claude mode and leaves the implicit default as before', async () => {
+  const explicit = await startClaudeRunWith({ permissionMode: 'default' });
+  assert.equal(explicit.permissionMode, 'default');
+  assert.equal(explicit.enforcePermissionMode, true);
+  const implicit = await startClaudeRunWith({});
+  assert.equal(implicit.permissionMode, 'bypassPermissions');
+  assert.equal(implicit.enforcePermissionMode, false);
 });
